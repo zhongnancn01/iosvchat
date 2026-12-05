@@ -32,6 +32,8 @@ actor WebWeChatClient: ChatBackend {
         /// UOS 桌面模式：给登录请求带上 extspam / client-version，让「不允许登录网页版」的号也能登录
         var uosMode: Bool
         var extspam: String
+        /// 客户端版本号，和 extspam 必须配套（同一个 UOS/Linux 版）。服务器嫌旧会报「版本过低」。
+        var clientVersion: String
     }
 
     private var options: Options
@@ -214,8 +216,10 @@ actor WebWeChatClient: ChatBackend {
         guard let url = URL(string: urlString), let host = url.host else { throw BackendError("登录地址无效") }
         var headers = [HTTP.noRedirectHeader: "1", "Referer": "https://wx.qq.com/?&lang=zh_CN&target=t"]
         if options.uosMode {
-            headers["client-version"] = "2.0.0"
-            headers["extspam"] = options.extspam
+            let cv = options.clientVersion.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? "2.0.0"
+            headers["client-version"] = cv
+            headers["extspam"] = options.extspam.trimmingCharacters(in: .whitespacesAndNewlines)
+            diag("web", "UOS 头已带上 client-version=\(cv) extspam长度=\(options.extspam.trimmingCharacters(in: .whitespacesAndNewlines).count)")
         }
         let r = try await http.get(url, headers: headers)
         let xml = r.text

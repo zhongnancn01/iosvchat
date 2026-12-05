@@ -222,16 +222,26 @@ struct LoginSettingsSheet: View {
                 Section {
                     Toggle("UOS 桌面模式", isOn: $store.uosMode)
                     if store.uosMode {
-                        TextField("extspam", text: $store.extspam, axis: .vertical)
-                            .font(.footnote.monospaced())
-                            .lineLimit(3 ... 8)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        LabeledContent("客户端版本号") {
+                            TextField("2.0.0", text: $store.clientVersion)
+                                .multilineTextAlignment(.trailing)
+                                .font(.footnote.monospaced())
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("extspam").font(.footnote).foregroundStyle(.secondary)
+                            TextField("粘贴 extspam", text: $store.extspam, axis: .vertical)
+                                .font(.footnote.monospaced())
+                                .lineLimit(3 ... 8)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
                     }
                 } header: {
                     Text("网页版")
                 } footer: {
-                    Text("很多账号登录网页版时会提示「为了你的帐号安全，此微信号已不允许登录网页微信」。打开 UOS 桌面模式后，登录请求会模拟统信 UOS 桌面版，并带上 extspam 头。extspam 的值请从开源项目（例如 wechaty-puppet-wechat 的 UOS 补丁）中获取后粘贴到这里。")
+                    Text("账号被提示「不允许登录网页微信」时打开此开关，登录会模拟 UOS/Linux 桌面版微信。\n\n如果登录时提示「当前微信版本过低」，说明 extspam 生效了、但版本号太旧——请把「客户端版本号」改成和你这份 extspam 配套的值（和 extspam 来自同一个开源项目的同一处，常见如 2.0.0、3.1.3 等）。extspam 和版本号必须成对使用。")
                 }
                 Section {
                     LabeledContent("连接方式", value: store.backendKind.title)

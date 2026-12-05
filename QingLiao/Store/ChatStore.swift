@@ -31,6 +31,9 @@ final class ChatStore {
     var extspam: String {
         didSet { UserDefaults.standard.set(extspam, forKey: "web.extspam") }
     }
+    var clientVersion: String {
+        didSet { UserDefaults.standard.set(clientVersion, forKey: "web.clientVersion") }
+    }
 
     private(set) var phase: Phase = .idle
     private(set) var me: SelfProfile?
@@ -62,6 +65,7 @@ final class ChatStore {
         backendKind = BackendKind(rawValue: d.string(forKey: "backend") ?? "") ?? .web
         uosMode = d.bool(forKey: "web.uosMode")
         extspam = d.string(forKey: "web.extspam") ?? ""
+        clientVersion = d.string(forKey: "web.clientVersion") ?? "2.0.0"
     }
 
     // MARK: - 启动、登出
@@ -70,7 +74,7 @@ final class ChatStore {
         guard backend == nil else { return }
         loadHistory()
         let b: ChatBackend = switch backendKind {
-        case .web: WebWeChatClient(options: .init(uosMode: uosMode, extspam: extspam))
+        case .web: WebWeChatClient(options: .init(uosMode: uosMode, extspam: extspam, clientVersion: clientVersion))
         case .ilink: ILinkClient()
         }
         backend = b
