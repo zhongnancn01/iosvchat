@@ -1,9 +1,11 @@
-name: Build
+name: Build IPA
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -18,16 +20,31 @@ jobs:
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
 
-      - name: Build (simulator, unsigned)
+      - name: Build unsigned device app
         run: |
-          SDKVER=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          EXTRA=""
-          # 工程目标是 iOS 27；如果 runner 上的 SDK 还没到 27，就临时降到 SDK 版本编译（只为验证代码）
-          if [ "$(printf '%s\n' "$SDKVER" 27.0 | sort -V | head -1)" != "27.0" ]; then
-            echo "::warning::iOS SDK $SDKVER < 27, building with deployment target $SDKVER"
-            EXTRA="IPHONEOS_DEPLOYMENT_TARGET=$SDKVER"
-          fi
           set -o pipefail
-          xcodebuild -project QingLiao.xcodeproj -target QingLiao -sdk iphonesimulator \
-            -configuration Debug CODE_SIGNING_ALLOWED=NO $EXTRA build | tee build.log | grep -E "error:|warning:|BUILD" || true
+          # 压到 iOS 26.0，保证绝大多数 iPhone 都能装（Liquid Glass API 都是 26.0 起）
+          xcodebuild -project QingLiao.xcodeproj -target QingLiao \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            IPHONEOS_DEPLOYMENT_TARGET=26.0 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/QingLiao.app"
+          test -d "$APP"
+          rm -rf Payload QingLiao.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry QingLiao.ipa Payload
+          ls -lh QingLiao.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: QingLiao-unsigned-ipa
+          path: QingLiao.ipa
+          if-no-files-found: error
+          retention-days: 30
