@@ -1,0 +1,33 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Build (simulator, unsigned)
+        run: |
+          SDKVER=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          EXTRA=""
+          # 工程目标是 iOS 27；如果 runner 上的 SDK 还没到 27，就临时降到 SDK 版本编译（只为验证代码）
+          if [ "$(printf '%s\n' "$SDKVER" 27.0 | sort -V | head -1)" != "27.0" ]; then
+            echo "::warning::iOS SDK $SDKVER < 27, building with deployment target $SDKVER"
+            EXTRA="IPHONEOS_DEPLOYMENT_TARGET=$SDKVER"
+          fi
+          set -o pipefail
+          xcodebuild -project QingLiao.xcodeproj -target QingLiao -sdk iphonesimulator \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO $EXTRA build | tee build.log | grep -E "error:|warning:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
