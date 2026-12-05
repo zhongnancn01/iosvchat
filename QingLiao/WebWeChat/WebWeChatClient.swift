@@ -146,10 +146,12 @@ actor WebWeChatClient: ChatBackend {
         let ts = Date().msTimestamp
         let url = URL(string: "https://login.wx.qq.com/jslogin?appid=\(Self.appID)&redirect_uri=\(loginRedirectBase.urlQueryEncoded)&fun=new&lang=zh_CN&_=\(ts)")!
         let r = try await http.get(url, headers: ["Referer": "https://wx.qq.com/"])
-        guard r.text.firstMatch(#"window\.QRLogin\.code\s*=\s*(\d+)"#) == "200",
-              let uuid = r.text.firstMatch(#"window\.QRLogin\.uuid\s*=\s*"([^"]+)""#) else {
+        let code = r.text.firstMatch(#"window\.QRLogin\.code\s*=\s*(\d+)"#) ?? "?"
+        guard code == "200", let uuid = r.text.firstMatch(#"window\.QRLogin\.uuid\s*=\s*"([^"]+)""#) else {
+            diag("web", "jslogin 失败 code=\(code) (HTTP \(r.status))")
             throw BackendError("获取登录二维码失败")
         }
+        diag("web", "jslogin 成功，UOS=\(options.uosMode ? "开" : "关")")
         return uuid
     }
 
@@ -179,6 +181,7 @@ actor WebWeChatClient: ChatBackend {
             let code = r.text.firstMatch(#"window\.code\s*=\s*(\d+)"#) ?? ""
             switch code {
             case "200":
+                diag("web", "已确认登录，开始换取凭据")
                 guard let redirect = r.text.firstMatch(#"window\.redirect_uri\s*=\s*"([^"]+)""#) else {
                     throw BackendError("登录跳转地址缺失")
                 }
@@ -194,6 +197,7 @@ actor WebWeChatClient: ChatBackend {
             case "408":
                 break // 继续等
             case "400", "500":
+                diag("web", "二维码已过期 (code=\(code))")
                 return false // 过期
             default:
                 if Date().timeIntervalSince(started) > 300 { return false }
@@ -216,17 +220,20 @@ actor WebWeChatClient: ChatBackend {
         let r = try await http.get(url, headers: headers)
         let xml = r.text
         let ret = xml.firstMatch("<ret>(.*?)</ret>") ?? ""
+        diag("web", "newloginpage ret=\(ret.isEmpty ? "空" : ret) (HTTP \(r.status))")
         guard ret == "0",
               let skey = xml.firstMatch("<skey>(.*?)</skey>"),
               let sid = xml.firstMatch("<wxsid>(.*?)</wxsid>"),
               let uin = xml.firstMatch("<wxuin>(.*?)</wxuin>"),
               let pass = xml.firstMatch("<pass_ticket>(.*?)</pass_ticket>") else {
             let msg = xml.firstMatch("<message>(.*?)</message>")?.nonEmpty
+            diag("web", "登录被拒 ret=\(ret) msg=\(msg ?? "")")
             if ret == "1203" || (msg?.contains("网页") ?? false) {
-                throw BackendError((msg ?? "此账号不能登录网页版") + "\n可以在设置里打开「UOS 桌面模式」后再试。")
+                throw BackendError((msg ?? "此账号不能登录网页版") + "\n请在「登录设置」里打开 UOS 桌面模式并填入 extspam 后重试。")
             }
             throw BackendError(msg ?? "登录失败（\(ret)）")
         }
+        diag("web", "取得凭据成功 host=\(host)")
         cred = WebCredentials(host: host, uin: uin, sid: sid, skey: skey, passTicket: pass,
                               deviceID: WebCredentials.newDeviceID())
         try await initSession()
@@ -250,6 +257,7 @@ actor WebWeChatClient: ChatBackend {
         let url = URL(string: try base("webwxinit?r=\(~Int32(truncatingIfNeeded: ts))&lang=zh_CN&pass_ticket=\(c.passTicket)"))!
         let r = try await http.postJSON(url, json: ["BaseRequest": c.baseRequest], headers: commonHeaders)
         let resp = try JSONDecoder().decode(WebInitResponse.self, from: r.data)
+        diag("web", "webwxinit ret=\(resp.BaseResponse.Ret ?? -1) 联系人=\((resp.ContactList ?? []).count)")
         guard resp.BaseResponse.Ret == 0, let user = resp.User else {
             throw BackendError("初始化失败（\(resp.BaseResponse.Ret ?? -1)）")
         }
@@ -295,6 +303,7 @@ actor WebWeChatClient: ChatBackend {
         } while seq != 0 && !Task.isCancelled
 
         for contact in all { contacts[contact.UserName] = contact }
+        diag("web", "通讯录载入 \(all.count) 个")
         emit(.contacts(all.filter { !$0.isSpecial && !$0.isOfficial }.map { $0.toContact() }))
 
         // 通讯录里的群没有成员表；最近会话里的群也要补全名字和成员
@@ -326,6 +335,7 @@ actor WebWeChatClient: ChatBackend {
     // MARK: - 收消息
 
     private func syncLoop() async {
+        diag("web", "开始接收消息")
         var failures = 0
         while !Task.isCancelled {
             do {
@@ -335,6 +345,7 @@ actor WebWeChatClient: ChatBackend {
                 case 0:
                     if selector != 0 { try await sync() }
                 case 1100, 1101, 1102:
+                    diag("web", "synccheck 掉线 retcode=\(retcode)")
                     SecureStore.set(nil, for: Self.credKey)
                     emit(.loggedOut(reason: retcode == 1101 ? "已在其他设备登录网页版或手机上退出了登录" : "登录已失效，请重新登录"))
                     return
@@ -392,6 +403,7 @@ actor WebWeChatClient: ChatBackend {
             }
             out.append(msg)
         }
+        if !out.isEmpty { diag("web", "收到 \(out.count) 条新消息") }
         if !unknownGroups.isEmpty { await fetchGroups(Array(unknownGroups)) }
         // 群消息的发送者昵称需要成员表，补完群信息后再填
         out = out.map { msg in
@@ -497,6 +509,7 @@ actor WebWeChatClient: ChatBackend {
             "Scene": 0,
         ], headers: commonHeaders)
         let resp = try JSONDecoder().decode(WebSendResponse.self, from: r.data)
+        diag("web", "发送文字 ret=\(resp.BaseResponse.Ret ?? -1)")
         guard resp.BaseResponse.Ret == 0 else { throw BackendError(sendError(resp.BaseResponse)) }
         if let mid = resp.MsgID { remember(mid) }
     }
@@ -515,6 +528,7 @@ actor WebWeChatClient: ChatBackend {
             "Scene": 0,
         ], headers: commonHeaders)
         let resp = try JSONDecoder().decode(WebSendResponse.self, from: r.data)
+        diag("web", "发送\(isVideo ? "视频" : "图片") ret=\(resp.BaseResponse.Ret ?? -1)")
         guard resp.BaseResponse.Ret == 0 else { throw BackendError(sendError(resp.BaseResponse)) }
         if let mid = resp.MsgID { remember(mid) }
     }
@@ -579,7 +593,7 @@ actor WebWeChatClient: ChatBackend {
             guard resp.BaseResponse.Ret == 0 else { throw BackendError("上传失败（\(resp.BaseResponse.Ret ?? -1)）") }
             if let id = resp.MediaId, !id.isEmpty { mediaID = id }
         }
-        guard let mediaID else { throw BackendError("上传失败：没有返回 MediaId") }
+        guard let mediaID else { diag("web", "上传无 MediaId"); throw BackendError("上传失败：没有返回 MediaId") }
         return mediaID
     }
 

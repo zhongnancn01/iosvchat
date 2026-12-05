@@ -5,6 +5,7 @@ struct LoginView: View {
     @Environment(ChatStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var showSettings = false
+    @State private var showLog = false
     @State private var savedHint: String?
 
     private var state: ChatStore.LoginState {
@@ -36,6 +37,7 @@ struct LoginView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { LoginSettingsSheet() }
+            .sheet(isPresented: $showLog) { DiagLogView() }
         }
     }
 
@@ -166,6 +168,15 @@ struct LoginView: View {
                         Label("重试", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                }
+                if state.error != nil {
+                    Button {
+                        showLog = true
+                    } label: {
+                        Label("查看诊断日志", systemImage: "doc.text.magnifyingglass").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
                     .controlSize(.large)
                 }
             }

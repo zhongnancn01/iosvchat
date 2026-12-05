@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var cacheSize = 0
     @State private var confirmLogout = false
     @State private var confirmClear = false
+    @State private var showLog = false
 
     var body: some View {
         NavigationStack {
@@ -56,6 +57,10 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button("诊断日志", systemImage: "doc.text.magnifyingglass") { showLog = true }
+                }
+
+                Section {
                     Button("退出登录", role: .destructive) { confirmLogout = true }
                 } footer: {
                     Text("App 在后台时系统会暂停收消息，回到前台后会自动补收。")
@@ -69,6 +74,7 @@ struct SettingsView: View {
                 }
             }
             .task { cacheSize = MediaCache.shared.sizeInBytes }
+            .sheet(isPresented: $showLog) { DiagLogView() }
             .confirmationDialog("确定退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("退出登录", role: .destructive) {
                     dismiss()
