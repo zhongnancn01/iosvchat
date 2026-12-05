@@ -25,7 +25,8 @@ jobs:
           set -o pipefail
           # 压到 iOS 26.0，保证绝大多数 iPhone 都能装（Liquid Glass API 都是 26.0 起）
           xcodebuild -project QingLiao.xcodeproj -target QingLiao \
-            -configuration Release -sdk iphoneos -derivedDataPath build \
+            -configuration Release -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$PWD/out" \
             IPHONEOS_DEPLOYMENT_TARGET=26.0 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build | tee build.log | grep -E "error:|warning:|BUILD" || true
@@ -33,7 +34,7 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP="build/Build/Products/Release-iphoneos/QingLiao.app"
+          APP="out/QingLiao.app"
           test -d "$APP"
           rm -rf Payload QingLiao.ipa
           mkdir Payload
